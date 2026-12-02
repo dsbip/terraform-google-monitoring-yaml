@@ -1,0 +1,177 @@
+# =============================================================================
+# GitLab CI/CD pipeline that deploys the Cloud Monitoring resources described
+# in gitlab/deployment/monitoring.yaml, using the module at the root of this
+# repository.
+#
+# GitLab reads this file once the project's CI/CD configuration file is set to
+# gitlab/.gitlab-ci.yml (Settings > CI/CD > General pipelines). The complete
+# setup is in gitlab/README.md.
+#
+#   stage     job           what it does
+#   validate  fmt           terraform fmt -check over the whole repository
+#             module-tests  the module's own test suite (mocked provider)
+#             check-config  validates gitlab/deployment and its monitoring.yaml
+#                           (mocked provider: no Google Cloud access needed)
+#   plan      plan          terraform plan against Google Cloud, shown in merge
+#                           requests and saved for the apply job
+#   apply     apply         manual, default branch only: applies the saved plan
+# =============================================================================
+
+workflow:
+  rules:
+    # Merge request pipelines ...
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    # ... and branch pipelines, except for branches with an open merge request
+    # (they already get a merge request pipeline).
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+stages:
+  - validate
+  - plan
+  - apply
+
+variables:
+  # Terraform image. If Docker Hub is not reachable, use a mirror or the
+  # dependency proxy, e.g.
+  # ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/hashicorp/terraform:1.17.3
+  TF_IMAGE: hashicorp/terraform:1.17.3
+  # Root configuration that calls the module (holds monitoring.yaml).
+  TF_ROOT: gitlab/deployment
+  # Name of the GitLab-managed Terraform state (Operate > Terraform states)
+  # and of the environment the apply job deploys to.
+  TF_STATE_NAME: monitoring
+  # Non-interactive Terraform output and no prompts.
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  # Downloaded providers, cached between pipelines (see .terraform).
+  TF_PLUGIN_CACHE_DIR: ${CI_PROJECT_DIR}/.terraform-plugin-cache
+
+# --- Templates ----------------------------------------------------------------
+
+.terraform:
+  image:
+    name: $TF_IMAGE
+    # The image's entrypoint is terraform itself; jobs need a shell.
+    entrypoint: [""]
+  # Add the tags of your runners here if your instance requires them.
+  # tags: [docker]
+  cache:
+    key:
+      prefix: terraform-plugins
+      files:
+        - gitlab/deployment/.terraform.lock.hcl
+    paths:
+      - .terraform-plugin-cache/
+    # Only check-config uploads the cache.
+    policy: pull
+  before_script:
+    - mkdir -p "$TF_PLUGIN_CACHE_DIR"
+    - terraform version
+
+# Jobs that use Google Cloud and the Terraform state.
+.google-cloud:
+  extends: .terraform
+  id_tokens:
+    # ID token for workload identity federation (see gitlab/scripts/ci-env.sh).
+    # The audience is the default allowed audience of the workload identity
+    # provider; change it if you configured other allowed audiences.
+    GCP_ID_TOKEN:
+      aud: https://iam.googleapis.com/${GCP_WORKLOAD_IDENTITY_PROVIDER}
+  before_script:
+    - mkdir -p "$TF_PLUGIN_CACHE_DIR"
+    - terraform version
+    # Terraform state address and Google Cloud credentials.
+    - . gitlab/scripts/ci-env.sh
+    - cd "$TF_ROOT"
+    - terraform init
+
+# --- validate -----------------------------------------------------------------
+
+fmt:
+  extends: .terraform
+  stage: validate
+  interruptible: true
+  cache: []
+  script:
+    - terraform fmt -check -recursive -diff
+
+module-tests:
+  extends: .terraform
+  stage: validate
+  interruptible: true
+  script:
+    - terraform init -backend=false
+    - terraform validate
+    - terraform test
+
+check-config:
+  extends: .terraform
+  stage: validate
+  interruptible: true
+  cache:
+    policy: pull-push
+  script:
+    - cd "$TF_ROOT"
+    - terraform init -backend=false
+    - terraform validate
+    # Fails with the module's validation messages if monitoring.yaml has a
+    # mistake (gitlab/deployment/tests/monitoring_yaml.tftest.hcl).
+    - terraform test
+
+# --- plan ---------------------------------------------------------------------
+
+plan:
+  extends: .google-cloud
+  stage: plan
+  interruptible: true
+  rules:
+    # Merge requests, if Google Cloud credentials are available to them
+    # (protected CI/CD variables are not).
+    - if: >-
+        $CI_PIPELINE_SOURCE == "merge_request_event" &&
+        ($GCP_WORKLOAD_IDENTITY_PROVIDER || $GOOGLE_CREDENTIALS ||
+        $GOOGLE_APPLICATION_CREDENTIALS || $GOOGLE_OAUTH_ACCESS_TOKEN ||
+        $GCP_USE_RUNNER_CREDENTIALS == "true")
+    # The default branch, including scheduled pipelines (drift checks).
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    # Plans only read the state, which needs the Developer role and no lock.
+    - terraform plan -lock=false -out=plan.tfplan
+    - sh "$CI_PROJECT_DIR/gitlab/scripts/plan-report.sh" plan.tfplan plan.json
+  artifacts:
+    # A saved plan contains the values of sensitive variables (webhook tokens),
+    # so only project members with the Developer role or higher can download it.
+    access: developer
+    expire_in: 1 week
+    paths:
+      - $TF_ROOT/plan.tfplan
+    reports:
+      # Resource counts shown in the merge request.
+      terraform: $TF_ROOT/plan.json
+
+# --- apply --------------------------------------------------------------------
+
+apply:
+  extends: .google-cloud
+  stage: apply
+  needs:
+    - job: plan
+      artifacts: true
+  # One apply at a time for each state.
+  resource_group: terraform-$TF_STATE_NAME
+  environment:
+    name: $TF_STATE_NAME
+  rules:
+    # Scheduled pipelines only plan.
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    # Started by hand after reviewing the plan; the pipeline waits for it.
+    # Writing the state needs the Maintainer role.
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+  script:
+    # Applies exactly the reviewed plan. If the state changed since the plan
+    # was made, Terraform refuses ("Saved plan is stale"): run the pipeline again.
+    - terraform apply plan.tfplan

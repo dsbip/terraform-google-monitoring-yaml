@@ -67,3 +67,42 @@ jobs:
             terraform -chdir="${example}" plan -input=false -lock=false
             echo "::endgroup::"
           done
+
+  gitlab:
+    # The GitLab CI/CD setup in gitlab/ (see gitlab/README.md).
+    name: GitLab setup
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: validate gitlab/.gitlab-ci.yml against GitLab's schema
+        run: pipx run check-jsonschema --builtin-schema vendor.gitlab-ci gitlab/.gitlab-ci.yml
+      - name: shellcheck the pipeline scripts
+        run: shellcheck --shell=sh gitlab/scripts/*.sh
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          # The version of the pipeline's TF_IMAGE.
+          terraform_version: "1.17.3"
+          terraform_wrapper: false
+      - name: check gitlab/deployment and its monitoring.yaml (as the check-config job does)
+        working-directory: gitlab/deployment
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+          terraform test
+      - name: plan-report.sh counts like Terraform's plan summary
+        run: |
+          dir=$(mktemp -d)
+          cat > "$dir/main.tf" <<'EOF'
+          variable "v" { type = number }
+          resource "terraform_data" "replaced" { triggers_replace = var.v }
+          resource "terraform_data" "updated" { input = var.v }
+          resource "terraform_data" "removed" { count = var.v == 1 ? 1 : 0 }
+          resource "terraform_data" "added" { count = var.v == 2 ? 2 : 0 }
+          EOF
+          cd "$dir"
+          terraform init -input=false
+          terraform apply -input=false -auto-approve -var v=1
+          terraform plan -input=false -no-color -var v=2 -out=p.tfplan | tee plan.log
+          sh "$GITHUB_WORKSPACE/gitlab/scripts/plan-report.sh" p.tfplan report.json
+          grep -x 'Plan: 3 to add, 1 to change, 2 to destroy.' plan.log
+          grep -x '{"create":3,"update":1,"delete":2}' report.json

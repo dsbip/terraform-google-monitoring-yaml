@@ -27,6 +27,7 @@ is valid.
 - [Extensions and differences from the original structure](#extensions-and-differences-from-the-original-structure)
 - [Operational notes](#operational-notes)
 - [Examples](#examples)
+- [GitLab CI/CD](#gitlab-cicd)
 - [Testing](#testing)
 - [Repository layout](#repository-layout)
 
@@ -609,6 +610,15 @@ export TF_VAR_webhook_auth_tokens='{"payments/payments-webhook":"<token>"}'
 terraform init && terraform plan
 ```
 
+## GitLab CI/CD
+
+[`gitlab/`](gitlab) runs the module from a GitLab pipeline. Every merge request
+checks the YAML file and shows the plan. A manual job on the default branch
+applies it. State is kept in GitLab-managed Terraform state, and the pipeline
+signs in to Google Cloud with workload identity federation, a service account
+key or the runner's identity. The module itself needs no changes; see
+[`gitlab/README.md`](gitlab/README.md) for the setup.
+
 ## Testing
 
 ```sh
@@ -629,7 +639,10 @@ google provider.
 
 [CI](.github/workflows/ci.yml) runs `terraform fmt -check`, `terraform test` on
 Terraform 1.7.5 and the latest release, and plans every example against the
-real provider on Terraform 1.5.7 and the latest release.
+real provider on Terraform 1.5.7 and the latest release. It also checks the
+GitLab setup: the pipeline file against GitLab's schema, the scripts with
+ShellCheck, `gitlab/deployment` with its `monitoring.yaml` check, and the plan
+report script.
 
 ## Repository layout
 
@@ -647,5 +660,7 @@ real provider on Terraform 1.5.7 and the latest release.
 ├── structure.yaml              # field-by-field reference of the YAML file
 ├── modules/config/             # parse.tf -> normalize.tf -> validate.tf (schema.tf: keys, types, enums)
 ├── examples/                   # basic, complete, multi-project
-└── tests/                      # terraform test suites, fixtures and expected errors
+├── tests/                      # terraform test suites, fixtures and expected errors
+├── gitlab/                     # GitLab CI/CD: pipeline, deployment (monitoring.yaml), scripts
+└── .github/workflows/ci.yml    # GitHub Actions CI
 ```
