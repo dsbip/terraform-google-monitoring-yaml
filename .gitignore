@@ -1,6 +1,10 @@
 # Terraform working files
 .terraform/
 .terraform.lock.hcl
+# ... except for the deployment the GitLab pipeline applies, which pins its providers.
+!gitlab/deployment/.terraform.lock.hcl
+.terraform-plugin-cache/
+gitlab/deployment/plan.json
 *.tfstate
 *.tfstate.*
 *.tfplan

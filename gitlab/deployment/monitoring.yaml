@@ -1,0 +1,108 @@
+# =============================================================================
+# MONITORING RESOURCES DEPLOYED BY THE GITLAB PIPELINE
+#
+# This is a starting point: replace the placeholder project IDs and the
+# resources below with your own. Every supported field is described in
+# ../../structure.yaml; ../../examples/*/monitoring.yaml show them in use.
+#
+# What happens when you change this file:
+#   merge request  check-config validates it (no Google Cloud access needed)
+#                  and plan shows what would change
+#   default branch plan runs again and the manual apply job makes the changes
+# =============================================================================
+
+# Everything the module reads lives under the top-level "monitoring" key.
+monitoring:
+
+  # [KEY_ID]: a name you choose for this proc/ops project pair. Terraform
+  # addresses the resources below as "<KEY_ID>/<ID>", e.g. "app/oncall-email".
+  # Add more pairs next to this one.
+  app:
+    # Project that produces the logs and metrics (proc / ingestion project).
+    proc_project_id: replace-me-proc-project
+    # Project that holds the dashboards, channels and alert policies (ops /
+    # monitoring project). The proc project is added to its metrics scope, so
+    # its metrics can be charted and alerted on here.
+    ops_project_id: replace-me-ops-project
+
+    # -------------------------------------------------------------------------
+    # Dashboards: [DASHBOARD_ID] is the dashboard's display name.
+    # -------------------------------------------------------------------------
+    dashboards:
+      App overview:
+        # Dashboard definition in Cloud Monitoring's JSON format, relative to
+        # this file. A dashboard exported from the console works as-is.
+        json_filepath: dashboards/app-overview.json
+
+    # -------------------------------------------------------------------------
+    # Logs-based metrics, counted from the log entries of the proc project.
+    # -------------------------------------------------------------------------
+    logging_metrics:
+      # [METRIC_ID]: shown as the metric's display name.
+      Error log entries:
+        # Logging query that selects the entries to count. Queries often
+        # contain double quotes, so wrap them in single quotes.
+        filter: 'severity>=ERROR'
+        description: Log entries with severity ERROR or higher
+        metric:
+          # Metric type: logging.googleapis.com/user/error_log_entries
+          name: error_log_entries
+          # A counter: one point per matching log entry.
+          kind: DELTA
+          type: INT64
+
+    # -------------------------------------------------------------------------
+    # Notification channels: where alerts are sent.
+    # -------------------------------------------------------------------------
+    notification_channels:
+      # [CHANNEL_ID]: referenced from alert_policies.<POLICY_ID>.channels.
+      oncall-email:
+        name: On-call email
+        description: On-call mailing list
+        type: email
+        email: oncall@example.com
+
+      # A webhook with token authentication. Keep the token out of this file:
+      # set the TF_VAR_webhook_auth_tokens CI/CD variable to
+      #   {"app/alerts-webhook":"<token>"}
+      # alerts-webhook:
+      #   name: Alerts webhook
+      #   description: Incident webhook of the alerting tool
+      #   type: webhook_auth_token
+      #   webhook_url: https://hooks.example.com/gcp-alerts
+
+    # -------------------------------------------------------------------------
+    # Alert policies.
+    # -------------------------------------------------------------------------
+    alert_policies:
+      # [POLICY_ID]
+      error-logs:
+        name: Error log entries in the proc project
+        # METRICS = conditions on time series (threshold or absent).
+        type: METRICS
+        description: Fires when the proc project logs more than 10 errors in 5 minutes
+        combiner: OR
+        # Markdown sent with every notification.
+        doc_content: |
+          More than 10 log entries with severity ERROR or higher were written
+          in the last 5 minutes. Open Logs Explorer in the proc project to see them.
+        severity: ERROR
+        channels:
+          - oncall-email
+        conditions:
+          # [CONDITION_ID]
+          too-many-errors:
+            name: More than 10 errors in 5 minutes
+            type: threshold
+            # The logs-based metric above (the module creates it first).
+            filter: 'metric.type="logging.googleapis.com/user/error_log_entries"'
+            comparison: COMPARISON_GT
+            threshold_value: 10
+            # How long the condition must hold before an incident opens.
+            duration: 0s
+            aggregations:
+              # [AGG_ID]: errors per 5 minutes, summed over all resources.
+              per-5-minutes:
+                alignment_period: 300s
+                per_series_aligner: ALIGN_SUM
+                cross_series_reducer: REDUCE_SUM
