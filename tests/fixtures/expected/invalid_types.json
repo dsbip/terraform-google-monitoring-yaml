@@ -1,0 +1,19 @@
+[
+  "monitoring.e.alert_policies.p.channels: must be a list of strings",
+  "monitoring.e.alert_policies.p.conditions.t.aggregations.a.group_by_fields: must be a list of strings",
+  "monitoring.e.alert_policies.p.conditions.t.aggregations.b: must be a mapping",
+  "monitoring.e.alert_policies.p.conditions.t.duration: must be a duration in seconds, e.g. 60 or \"60s\" (up to 9 decimal places)",
+  "monitoring.e.alert_policies.p.conditions.t.threshold_value: must be a number",
+  "monitoring.e.alert_policies.p.conditions.t.trigger: must be a mapping",
+  "monitoring.e.alert_policies.p.enabled: must be a boolean (true or false)",
+  "monitoring.e.logging_metrics.m.bucket_options.explicit_buckets.bounds: must be a list of numbers",
+  "monitoring.e.logging_metrics.m.filter: must be a string",
+  "monitoring.e.logging_metrics.m.label_extractor: must be a mapping of keys to scalar values",
+  "monitoring.e.logging_metrics.m.metric.labels: must be a mapping of IDs to mappings",
+  "monitoring.e.notification_channels.c.enabled: must be a boolean (true or false)",
+  "monitoring.e.notification_channels.c.user_labels: must be a mapping of keys to scalar values",
+  "monitoring.e.ops_project_id: must be a string",
+  "monitoring.e.slos.s.basic_sli: must be a mapping",
+  "monitoring.e.slos.s.goal: must be a number",
+  "monitoring.e.slos.s.service: 'x' is neither a [SERVICE_ID] of monitoring.e.services, a \"<KEY_ID>/<SERVICE_ID>\" of another entry, nor a service resource name 'projects/<project>/services/<id>'"
+]

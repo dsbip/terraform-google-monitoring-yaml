@@ -1,0 +1,167 @@
+# =============================================================================
+# MULTI-PROJECT EXAMPLE
+#
+# Several proc (ingestion) projects monitored from shared ops projects:
+#
+#   acme-orders-proc     --\
+#                           >-- acme-platform-ops   (one metrics scope,
+#   acme-inventory-proc  --/                          shared on-call channel)
+#
+#   acme-billing-proc    ----- acme-billing-ops     (link managed elsewhere)
+#
+#   acme-sandbox               (a single project: proc == ops)
+#
+# It also shows how YAML anchors (&name / *name / <<:) remove repetition.
+# =============================================================================
+
+# Top-level keys starting with "x-" are ignored by the module, which makes
+# them a convenient home for YAML anchors (reusable blocks).
+x-templates:
+  # A complete condition, reused as-is below with *cloud-run-5xx.
+  cloud-run-5xx: &cloud-run-5xx
+    name: More than 1 5xx response per second
+    type: threshold
+    filter: 'metric.type="run.googleapis.com/request_count" AND resource.type="cloud_run_revision" AND metric.labels.response_code_class="5xx"'
+    comparison: COMPARISON_GT
+    threshold_value: 1
+    duration: 300s
+    aggregations:
+      a-rate:
+        alignment_period: 60s
+        per_series_aligner: ALIGN_RATE
+        cross_series_reducer: REDUCE_SUM
+        group_by_fields: [resource.label.service_name]
+
+  # Common policy fields, merged into policies with "<<: *policy-defaults".
+  # Keys written next to the merge key override the merged ones.
+  policy-defaults: &policy-defaults
+    type: METRICS
+    combiner: OR
+    severity: ERROR
+    active_duration: 1800s
+    labels:
+      managed_by: terraform
+
+monitoring:
+
+  # ---------------------------------------------------------------------------
+  # Orders: proc project linked into the shared platform ops project. It owns
+  # the on-call channel that the other entries reuse.
+  # ---------------------------------------------------------------------------
+  orders:
+    proc_project_id: acme-orders-proc
+    ops_project_id: acme-platform-ops
+
+    notification_channels:
+      platform-oncall:
+        name: Platform on-call
+        description: Platform on-call rotation
+        type: email
+        email: platform-oncall@example.com
+
+    alert_policies:
+      orders-5xx:
+        # Merge the shared fields, then add the policy-specific ones.
+        <<: *policy-defaults
+        name: Orders API 5xx responses
+        description: The orders API returns 5xx responses
+        doc_content: The orders API returned more than 1 5xx response per second for 5 minutes.
+        channels: [platform-oncall]
+        conditions:
+          # Reuse the whole condition from the template.
+          errors: *cloud-run-5xx
+
+  # ---------------------------------------------------------------------------
+  # Inventory: second proc project in the same ops project. It notifies the
+  # channel defined under "orders" through a "<KEY_ID>/<CHANNEL_ID>" reference
+  # (allowed because both entries use the same ops project).
+  # ---------------------------------------------------------------------------
+  inventory:
+    proc_project_id: acme-inventory-proc
+    ops_project_id: acme-platform-ops
+
+    logging_metrics:
+      Stock sync failures:
+        filter: 'resource.type="k8s_container" AND resource.labels.container_name="stock-sync" AND jsonPayload.event="sync_failed"'
+        description: Failed stock synchronisations
+        metric:
+          name: stock_sync_failures
+          kind: DELTA
+          type: INT64
+
+    alert_policies:
+      inventory-5xx:
+        <<: *policy-defaults
+        name: Inventory API 5xx responses
+        description: The inventory API returns 5xx responses
+        doc_content: The inventory API returned more than 1 5xx response per second for 5 minutes.
+        channels: [orders/platform-oncall]
+        conditions:
+          errors: *cloud-run-5xx
+
+      stock-sync:
+        <<: *policy-defaults
+        # Override a merged value.
+        severity: WARNING
+        name: Stock synchronisation failing
+        description: Stock synchronisation keeps failing
+        doc_content: More than 3 stock synchronisations failed within 10 minutes.
+        channels: [orders/platform-oncall]
+        conditions:
+          failures:
+            name: More than 3 failures in 10 minutes
+            type: threshold
+            filter: 'metric.type="logging.googleapis.com/user/stock_sync_failures" AND resource.type="k8s_container"'
+            comparison: COMPARISON_GT
+            threshold_value: 3
+            duration: 0s
+            aggregations:
+              a-sum:
+                alignment_period: 600s
+                per_series_aligner: ALIGN_SUM
+                cross_series_reducer: REDUCE_SUM
+
+  # ---------------------------------------------------------------------------
+  # Billing: its own ops project, the metrics-scope link is managed outside of
+  # this configuration (ignore_linkage: true).
+  # ---------------------------------------------------------------------------
+  billing:
+    proc_project_id: acme-billing-proc
+    ops_project_id: acme-billing-ops
+    ignore_linkage: true
+
+    dashboards:
+      Billing overview:
+        json_filepath: dashboards/billing-overview.json
+
+    notification_channels:
+      billing-team:
+        name: Billing team
+        description: Billing team alerts topic
+        type: pubsub
+        topic: projects/acme-billing-ops/topics/alerts
+
+    alert_policies:
+      invoices-missing:
+        <<: *policy-defaults
+        name: No invoices generated
+        description: The invoice job stopped producing invoices
+        doc_content: No invoice was generated for 30 minutes.
+        channels: [billing-team]
+        conditions:
+          no-invoices:
+            name: No invoice metric for 30 minutes
+            type: absent
+            filter: 'metric.type="custom.googleapis.com/billing/invoices_generated" AND resource.type="global"'
+            duration: 1800s
+
+  # ---------------------------------------------------------------------------
+  # Sandbox: a single project that is both proc and ops (no link is created).
+  # ---------------------------------------------------------------------------
+  sandbox:
+    proc_project_id: acme-sandbox
+    ops_project_id: acme-sandbox
+
+    dashboards:
+      Sandbox overview:
+        json_filepath: dashboards/sandbox-overview.json

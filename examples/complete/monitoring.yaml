@@ -1,0 +1,482 @@
+# =============================================================================
+# COMPLETE EXAMPLE: every field the module supports, each one explained.
+#
+#   ../../structure.yaml  key-by-key reference of the format
+#   ../../README.md       how each section maps to Google Cloud resources
+#
+# YAML notes (Terraform's yamldecode follows YAML 1.1):
+#   * Unquoted yes/no/on/off/y/n are booleans and 0755 / 1e3 are numbers.
+#     Quote such values when you mean text, e.g. name: "on".
+#   * Monitoring and logging filters contain double quotes: wrap them in single
+#     quotes (inside single quotes, write a literal ' as '') or use a block
+#     scalar (| keeps newlines, > folds them into spaces).
+#   * Durations are seconds: 60, "60s" and "0.5s" are all accepted.
+#   * Enum values (kind, type, combiner, severity, aligners, ...) are
+#     case-insensitive.
+#   * Mappings are unordered: conditions and aggregations are applied in the
+#     alphabetical order of their IDs (hence the "a-", "b-" prefixes below).
+# =============================================================================
+
+monitoring:
+
+  # ---------------------------------------------------------------------------
+  # [KEY_ID] - one proc/ops project pair. Pick any name without a "/".
+  # Terraform addresses every resource below as "<KEY_ID>/<ID>", e.g.
+  # module.monitoring.google_monitoring_alert_policy.this["payments/errors"].
+  # ---------------------------------------------------------------------------
+  payments:
+    # Proc / ingestion project: produces the logs and metrics. Logs-based
+    # metrics are created here unless they set their own project_id.
+    proc_project_id: acme-payments-proc
+
+    # Ops / monitoring project: dashboards, notification channels, alert
+    # policies, services and SLOs are created here.
+    ops_project_id: acme-payments-ops
+
+    # false (default): add the proc project to the ops project's metrics scope
+    # (google_monitoring_monitored_project), which lets the ops project chart
+    # and alert on the proc project's metrics. Set to true when that link is
+    # managed elsewhere. Pairs with proc == ops never need a link.
+    ignore_linkage: false
+
+    # =========================================================================
+    # DASHBOARDS (created in the ops project)
+    # =========================================================================
+    dashboards:
+      # [DASHBOARD_ID] - becomes the dashboard's display name (it replaces any
+      # "displayName" in the JSON file).
+      Payments overview:
+        # Dashboard definition in Cloud Monitoring's JSON format. Relative
+        # paths are resolved from this YAML file's directory (or from the
+        # module input dashboard_base_dir). A dashboard exported from the
+        # console can be used as-is: its "name" and "etag" are ignored.
+        json_filepath: dashboards/payments-overview.json
+
+    # =========================================================================
+    # LOGS-BASED METRICS (created in the proc project unless project_id is set)
+    # =========================================================================
+    logging_metrics:
+
+      # [METRIC_ID] - becomes the metric's display name.
+      Payment errors:
+        # Logging query: which log entries the metric counts.
+        filter: 'resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api" AND severity>=ERROR'
+        # Free text shown in Cloud Logging.
+        description: Error log entries written by the payments API
+        # Every logs-based metric needs a metric block.
+        metric:
+          # Metric name. The metric type used in monitoring filters becomes
+          # logging.googleapis.com/user/payment_errors (also exposed by the
+          # module output logging_metrics.<key>.metric_type).
+          name: payment_errors
+          # DELTA / INT64 = a counter (one point per matching log entry).
+          kind: DELTA
+          type: INT64
+          # Unit of the values (only for INT64, DOUBLE and DISTRIBUTION),
+          # "1" (dimensionless) when omitted.
+          unit: "1"
+          # Metric labels: extra dimensions filled from the log entry.
+          labels:
+            # [LABEL_ID] - an ID for this YAML only; `key` is the label name.
+            revision:
+              key: revision_name
+              description: Cloud Run revision that logged the error
+              # STRING (default), BOOL or INT64.
+              type: STRING
+            status:
+              key: http_status
+              description: HTTP status code of the failed request
+              type: INT64
+        # One extractor per label key: EXTRACT(field) or
+        # REGEXP_EXTRACT(field, "regex with one (capture) group").
+        label_extractor:
+          revision_name: EXTRACT(resource.labels.revision_name)
+          http_status: EXTRACT(httpRequest.status)
+
+      Payment latency:
+        filter: 'resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api" AND jsonPayload.latency_ms:*'
+        description: Payment request latency taken from structured logs
+        # Project that hosts the metric (defaults to proc_project_id).
+        project_id: acme-payments-proc
+        # Optional log bucket that owns the metric (a bucket-scoped metric).
+        # The bucket must exist and live in the metric's project.
+        bucket_name: projects/acme-payments-proc/locations/global/buckets/payments-logs
+        metric:
+          name: payments/latency
+          # A DISTRIBUTION (histogram) metric must use kind DELTA.
+          kind: DELTA
+          type: DISTRIBUTION
+          unit: ms
+        # Required for DISTRIBUTION metrics: the value to record per entry.
+        value_extractor: EXTRACT(jsonPayload.latency_ms)
+        # Required for DISTRIBUTION metrics (module extension): the histogram
+        # bucket layout. Use exactly one of linear_buckets,
+        # exponential_buckets or explicit_buckets:
+        #   linear_buckets:      { num_finite_buckets: 50, width: 20, offset: 0 }
+        #   explicit_buckets:    { bounds: [0, 50, 100, 250, 500, 1000, 5000] }
+        bucket_options:
+          exponential_buckets:
+            # 64 finite buckets: [1, 1.4), [1.4, 1.96), ... (+ under/overflow).
+            num_finite_buckets: 64
+            growth_factor: 1.4
+            scale: 1
+
+    # =========================================================================
+    # NOTIFICATION CHANNELS (created in the ops project)
+    # =========================================================================
+    notification_channels:
+
+      # [CHANNEL_ID] - referenced from alert_policies.<POLICY_ID>.channels.
+      payments-oncall:
+        name: Payments on-call
+        description: Mailing list of the payments on-call rotation
+        # email | pubsub | webhook_auth_token
+        type: email
+        # type email -> the address to notify.
+        email: payments-oncall@example.com
+        # Defaults to true. Disabled channels receive no notifications.
+        enabled: true
+        # Free-form labels (lowercase letters, digits, "_" and "-").
+        user_labels:
+          team: payments
+
+      payments-pipeline:
+        name: Payments alert pipeline
+        description: Forwards incidents to the incident management pipeline
+        type: pubsub
+        # type pubsub -> full topic name. The Cloud Monitoring service agent
+        # (service-<ops project number>@gcp-sa-monitoring-notification.iam.gserviceaccount.com)
+        # needs roles/pubsub.publisher on the topic.
+        topic: projects/acme-payments-ops/topics/monitoring-incidents
+
+      payments-webhook:
+        name: Payments incident webhook
+        description: Incident management webhook with token authentication
+        type: webhook_auth_token
+        # type webhook_auth_token -> the endpoint. The token is sent as a
+        # query parameter: https://hooks.example.com/gcp-alerts?auth_token=<token>
+        webhook_url: https://hooks.example.com/gcp-alerts
+        # The token itself. Better kept out of the YAML file: this example
+        # passes it through the module input webhook_auth_tokens (see main.tf),
+        # keyed "payments/payments-webhook", which takes precedence.
+        # auth_token: <token>
+        enabled: true
+
+    # =========================================================================
+    # ALERT POLICIES (created in the ops project)
+    #   type METRICS -> conditions of type threshold and/or absent
+    #   type LOG     -> exactly one condition of type matched_log
+    #   type QUERY   -> conditions of type promql
+    # =========================================================================
+    alert_policies:
+
+      # [POLICY_ID]
+      payment-errors:
+        # Display name of the policy.
+        name: Payments API errors
+        type: METRICS
+        # Cloud Monitoring has no description field: with the module input
+        # include_policy_description_in_documentation = true (see main.tf) it
+        # is prepended to doc_content, otherwise it is only an output.
+        description: The payments API is logging errors or failing requests
+        # How the conditions combine: AND, OR or AND_WITH_MATCHING_RESOURCE.
+        combiner: OR
+        # Markdown documentation sent with every notification (max 8192
+        # characters). Variables such as ${policy.display_name} are expanded by
+        # Cloud Monitoring.
+        doc_content: |
+          ## Payments API errors
+
+          The payments API is logging errors or returning too many 5xx responses.
+
+          * Runbook: https://wiki.example.com/payments/runbook
+          * Policy: ${policy.display_name}
+        # Subject of notification emails (Cloud Monitoring picks one if omitted).
+        email_subject: "[payments] API errors"
+        # Defaults to true.
+        enabled: true
+        # CRITICAL, ERROR or WARNING (unset by default).
+        severity: ERROR
+        # Close an open incident after this long without data (seconds).
+        active_duration: 1800s
+        # [CHANNEL_ID]s of this entry ("<KEY_ID>/<CHANNEL_ID>" for another
+        # entry with the same ops project), or full names of existing
+        # channels: projects/<project>/notificationChannels/<id>.
+        channels:
+          - payments-oncall
+          - payments-webhook
+        # Free-form labels (lowercase letters, digits, "_" and "-").
+        labels:
+          team: payments
+          tier: critical
+        # 1 to 6 conditions, keyed by [CONDITION_ID].
+        conditions:
+
+          # threshold: the time series crosses threshold_value for `duration`.
+          a-error-logs:
+            name: More than 5 error log entries per minute
+            type: threshold
+            # Which time series to watch: here the logs-based metric above
+            # (the module creates metrics before policies).
+            filter: 'metric.type="logging.googleapis.com/user/payment_errors" AND resource.type="cloud_run_revision"'
+            # COMPARISON_GT (above) or COMPARISON_LT (below).
+            comparison: COMPARISON_GT
+            threshold_value: 5
+            # How long the threshold must be crossed: a multiple of 60s.
+            duration: 300s
+            # What to do when data stops arriving (needs duration >= 60s):
+            # EVALUATION_MISSING_DATA_INACTIVE | _ACTIVE | _NO_OP.
+            evaluation_missing_data: EVALUATION_MISSING_DATA_INACTIVE
+            # How many time series must violate: count OR percent.
+            trigger:
+              count: 1
+            # [AGG_ID]s, applied in alphabetical order.
+            aggregations:
+              a-per-minute:
+                # Window used to align each time series (60s .. 90000s).
+                alignment_period: 60s
+                # Per time series: ALIGN_SUM, ALIGN_RATE, ALIGN_MEAN, ...
+                per_series_aligner: ALIGN_SUM
+                # Across time series: REDUCE_SUM, REDUCE_MEAN, ... (needs an
+                # aligner and an alignment_period).
+                cross_series_reducer: REDUCE_SUM
+                # Labels kept when reducing across time series.
+                group_by_fields:
+                  - resource.label.service_name
+
+          # A ratio: filter / denominator_filter compared with threshold_value.
+          b-error-ratio:
+            name: More than 5% of requests fail
+            type: threshold
+            # Numerator: 5xx responses.
+            filter: 'metric.type="run.googleapis.com/request_count" AND resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api" AND metric.labels.response_code_class="5xx"'
+            # Denominator (module extension): all responses. Required when
+            # denominator_aggregations is set.
+            denominator_filter: 'metric.type="run.googleapis.com/request_count" AND resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api"'
+            comparison: COMPARISON_GT
+            threshold_value: 0.05
+            duration: 0s
+            aggregations:
+              a-rate:
+                alignment_period: 300s
+                per_series_aligner: ALIGN_RATE
+                cross_series_reducer: REDUCE_SUM
+                group_by_fields: [resource.label.service_name]
+            # Must produce the same alignment period and labels as aggregations.
+            denominator_aggregations:
+              a-rate:
+                alignment_period: 300s
+                per_series_aligner: ALIGN_RATE
+                cross_series_reducer: REDUCE_SUM
+                group_by_fields: [resource.label.service_name]
+
+      payments-silent:
+        name: Payments API receives no traffic
+        type: METRICS
+        description: No requests reached the payments API for 10 minutes
+        combiner: OR
+        doc_content: The payments API has not received a request for 10 minutes.
+        channels: [payments-pipeline]
+        conditions:
+          # absent: the time series stops reporting for `duration`
+          # (at least 120s, a multiple of 60s).
+          no-requests:
+            name: No requests for 10 minutes
+            type: absent
+            filter: 'metric.type="run.googleapis.com/request_count" AND resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api"'
+            duration: 600s
+            trigger:
+              # Fire when 100% of the matching time series are absent.
+              percent: 100
+            aggregations:
+              a-sum:
+                alignment_period: 300s
+                per_series_aligner: ALIGN_SUM
+
+      payment-panics:
+        name: Payments API panicked
+        # LOG: alert on individual log entries.
+        type: LOG
+        description: A panic was logged by the payments API
+        combiner: OR
+        doc_content: |
+          The payments API logged a panic in revision ${log.extracted_label.revision}.
+        severity: CRITICAL
+        # Required for LOG policies: at most one notification per this many
+        # seconds (notification rate limit).
+        incidents_per_duration: 300
+        active_duration: 3600s
+        channels: [payments-oncall, payments-webhook]
+        conditions:
+          panic:
+            name: Panic in the logs
+            # matched_log: a log entry matches the filter.
+            type: matched_log
+            filter: 'resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api" AND textPayload:"panic:"'
+            # Labels extracted from the matching entry, usable in the
+            # documentation as ${log.extracted_label.<key>}.
+            label_extractors:
+              revision: EXTRACT(resource.labels.revision_name)
+
+      payments-5xx-promql:
+        name: Payments API 5xx rate (PromQL)
+        # QUERY: PromQL conditions.
+        type: QUERY
+        description: Sustained 5xx responses, evaluated with PromQL
+        combiner: OR
+        doc_content: The payments API returned 5xx responses for 5 minutes.
+        severity: WARNING
+        channels: [payments-oncall]
+        conditions:
+          errors:
+            name: 5xx responses for 5 minutes
+            type: promql
+            query: |
+              sum by (revision_name) (
+                rate(run_googleapis_com:request_count{monitored_resource="cloud_run_revision", service_name="payments-api", response_code_class="5xx"}[5m])
+              ) > 0
+            # How long the query must return results before the alert fires.
+            duration: 300s
+            # How often the query runs: a positive multiple of 30s (default 30s).
+            evaluation_interval: 60s
+            # Labels added to the result (values may use {{ $labels.x }}).
+            labels:
+              severity: warning
+              team: payments
+            # Names of the originating Prometheus rule group and alerting rule.
+            rule_group: payments
+            alert_rule: PaymentsApi5xx
+
+    # =========================================================================
+    # SERVICES (custom services, created in the ops project) - SLO targets
+    # =========================================================================
+    services:
+      # [SERVICE_ID] - referenced from slos.<SLO_ID>.service.
+      payments-api:
+        name: Payments API
+        # Full resource name of what the service represents (informational),
+        # see https://cloud.google.com/apis/design/resource_names
+        resource_name: //run.googleapis.com/projects/acme-payments-proc/locations/europe-west1/services/payments-api
+        labels:
+          team: payments
+
+    # =========================================================================
+    # SLOs - one SLI type per SLO: basic_sli, request_based_sli or
+    # window_based_sli; one period: rolling_days or calendar_period.
+    # =========================================================================
+    slos:
+
+      # Request-based, good/bad ratio over a rolling window.
+      availability:
+        name: 99.5% of payment requests succeed (28 days)
+        # Target fraction of good service: 0 < goal <= 0.9999.
+        goal: 0.995
+        # [SERVICE_ID] above, "<KEY_ID>/<SERVICE_ID>" of another entry, or
+        # projects/<project>/services/<id> of an existing service.
+        service: payments-api
+        # Rolling period in days (1-30) ...
+        rolling_days: 28
+        labels:
+          team: payments
+        request_based_sli:
+          total_ratio:
+            good_service_filter: 'metric.type="run.googleapis.com/request_count" AND resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api" AND metric.labels.response_code_class="2xx"'
+            bad_service_filter: 'metric.type="run.googleapis.com/request_count" AND resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api" AND metric.labels.response_code_class="5xx"'
+
+      # Request-based, share of a distribution inside a range.
+      latency:
+        name: 95% of payment requests faster than 500 ms (calendar month)
+        goal: 0.95
+        service: payments-api
+        # ... or a calendar period: DAY, WEEK, FORTNIGHT or MONTH.
+        calendar_period: MONTH
+        request_based_sli:
+          distribution_cut:
+            filter: 'metric.type="run.googleapis.com/request_latencies" AND resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api"'
+            # At least one bound; a missing min is -infinity, a missing max
+            # +infinity.
+            range:
+              max: 500
+
+      # Window-based, each window judged by a good/bad ratio.
+      good-windows:
+        name: 99% of 5-minute windows with at least 99% successful requests
+        goal: 0.99
+        service: payments-api
+        rolling_days: 7
+        window_based_sli:
+          # Window length: at least 60s and dividing a day evenly.
+          period: 300s
+          total_ratio_threshold:
+            # A window is good when its ratio of good service is >= threshold.
+            threshold: 0.99
+            total_ratio:
+              good_service_filter: 'metric.type="run.googleapis.com/request_count" AND resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api" AND metric.labels.response_code_class="2xx"'
+              bad_service_filter: 'metric.type="run.googleapis.com/request_count" AND resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api" AND metric.labels.response_code_class="5xx"'
+
+      # Window-based, each window judged by a distribution cut.
+      fast-windows:
+        name: 90% of 1-minute windows with 90% of requests under 1 s
+        goal: 0.9
+        service: payments-api
+        rolling_days: 7
+        window_based_sli:
+          period: 60s
+          total_ratio_threshold:
+            threshold: 0.9
+            distribution_cut:
+              filter: 'metric.type="run.googleapis.com/request_latencies" AND resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api"'
+              range:
+                min: 0
+                max: 1000
+
+      # Window-based, a BOOL time series: a window is good if it reports true.
+      uptime:
+        name: Uptime check passes in 99.9% of 1-minute windows
+        goal: 0.999
+        service: payments-api
+        rolling_days: 30
+        window_based_sli:
+          period: 60s
+          good_bad_metric_filter: 'metric.type="monitoring.googleapis.com/uptime_check/check_passed" AND resource.type="uptime_url" AND metric.labels.check_id="payments-api-uptime"'
+
+      # Window-based, mean of a GAUGE time series within a range.
+      instance-count:
+        name: Average instance count stays between 1 and 20
+        goal: 0.99
+        service: payments-api
+        calendar_period: WEEK
+        window_based_sli:
+          period: 300s
+          metric_mean_in_range:
+            time_series: 'metric.type="run.googleapis.com/container/instance_count" AND resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api"'
+            range:
+              min: 1
+              max: 20
+
+      # Window-based, sum of a GAUGE time series within a range.
+      total-instances:
+        name: Total instance count stays under 50
+        goal: 0.99
+        service: payments-api
+        calendar_period: DAY
+        window_based_sli:
+          period: 3600s
+          metric_sum_in_range:
+            time_series: 'metric.type="run.googleapis.com/container/instance_count" AND resource.type="cloud_run_revision" AND resource.labels.service_name="payments-api"'
+            range:
+              max: 50
+
+      # Basic SLI: only for services Cloud Monitoring detects automatically
+      # (App Engine, Istio, ...), never for custom services such as
+      # payments-api above (validation rejects that). That is why it targets
+      # an existing App Engine service by its full name. The SLO is created in
+      # that service's project.
+      app-engine-latency:
+        name: App Engine responses under 1 s
+        goal: 0.9
+        service: projects/acme-payments-ops/services/gae:acme-payments-ops_default
+        rolling_days: 1
+        basic_sli:
+          # A request is good when it completes within this duration.
+          threshold: 1s

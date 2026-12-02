@@ -1,0 +1,60 @@
+# Alert policy errors (tests/config_validation.tftest.hcl).
+monitoring:
+  e:
+    proc_project_id: proc-project-1
+    ops_project_id: ops-project-1
+    notification_channels:
+      c1: { name: n, description: d, type: email, email: a@example.com }
+    alert_policies:
+      p1:
+        name: p
+        type: WRONG                                   # invalid type
+        description: d
+        combiner: XOR                                 # invalid combiner
+        doc_content: d
+        severity: urgent                              # invalid severity
+        channels: [c1, c1, nonexistent, other/c1]     # duplicate and unknown references
+        conditions: {}                                # no conditions
+      p2:
+        name: p
+        type: LOG                                     # LOG: one condition, incidents_per_duration required
+        description: d
+        combiner: OR
+        doc_content: d
+        conditions:
+          a: { name: a, type: matched_log, filter: x }
+          b: { name: b, type: threshold, filter: x, duration: 60s, comparison: COMPARISON_GT }   # wrong type for LOG
+      p3:
+        name: p
+        type: METRICS
+        description: d
+        combiner: OR
+        doc_content: d
+        incidents_per_duration: 0.5                   # LOG only, not whole seconds
+        active_duration: abc                          # not a duration
+        conditions:                                   # 7 conditions
+          c1: { name: c, type: absent, filter: f, duration: 120s }
+          c2: { name: c, type: absent, filter: f, duration: 120s }
+          c3: { name: c, type: absent, filter: f, duration: 120s }
+          c4: { name: c, type: absent, filter: f, duration: 120s }
+          c5: { name: c, type: absent, filter: f, duration: 120s }
+          c6: { name: c, type: absent, filter: f, duration: 120s }
+          c7: { name: c, type: promql, query: up, duration: 0s }        # wrong type for METRICS
+      p4:
+        name: p
+        type: METRICS
+        description: d
+        combiner: OR
+        doc_content: d
+        conditions: [a, b]                            # not a mapping
+        channels: c1                                  # not a list
+      p5:
+        type: QUERY                                   # name, description, combiner, doc_content missing
+        labels: { Team: x }                           # invalid label key
+        conditions:
+          q: { name: q, type: promql, query: up, duration: 0s }
+  other:
+    proc_project_id: proc-project-2
+    ops_project_id: ops-project-2
+    notification_channels:
+      c1: { name: n, description: d, type: email, email: a@example.com }   # different ops project than "e"

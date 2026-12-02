@@ -1,0 +1,2 @@
+# LF line endings on every platform (terraform fmt writes LF).
+* text=auto eol=lf

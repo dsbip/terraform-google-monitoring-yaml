@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fmt:
+    name: terraform fmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive -diff
+
+  test:
+    # terraform test with mock providers needs Terraform 1.7 or later.
+    name: terraform test (Terraform ${{ matrix.terraform }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        terraform: ["1.7.5", "latest"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ matrix.terraform }}
+          terraform_wrapper: false
+      - run: terraform init -input=false
+      - run: terraform validate
+      - run: terraform test
+
+  examples:
+    # Plans every example against the real Google provider, on the oldest
+    # supported Terraform version and on the latest one.
+    name: plan examples (Terraform ${{ matrix.terraform }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        terraform: ["1.5.7", "latest"]
+    env:
+      # Planning resources that do not exist yet makes no API calls; a dummy
+      # token keeps the provider from looking for real credentials.
+      GOOGLE_OAUTH_ACCESS_TOKEN: dummy
+      TF_VAR_webhook_auth_tokens: '{"payments/payments-webhook":"dummy-token"}'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ matrix.terraform }}
+          terraform_wrapper: false
+      - name: init, validate and plan every example
+        run: |
+          for example in examples/*/; do
+            echo "::group::${example}"
+            terraform -chdir="${example}" init -input=false
+            terraform -chdir="${example}" validate
+            terraform -chdir="${example}" plan -input=false -lock=false
+            echo "::endgroup::"
+          done

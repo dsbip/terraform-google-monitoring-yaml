@@ -1,0 +1,23 @@
+# Document- and entry-level errors (tests/config_validation.tftest.hcl).
+monitorng: typo                                   # unknown top-level key
+x-anchors: ignored                                # "x-" keys are allowed
+monitoring:
+  bad/key:                                        # "/" in a KEY_ID
+    proc_project_id: P                            # invalid project ID
+    ops_project_id: ops-project-1
+  not-a-mapping: [1, 2]                           # entry is a list
+  empty-entry:                                    # entry is null
+  missing-required:
+    ops_project_id: ops-project-1                 # proc_project_id missing
+  entry:
+    proc_project_id: "123456789012"               # project numbers are fine
+    ops_project_id: OPS_PROJECT                   # invalid project ID
+    ignore_linkage: maybe                         # not a boolean
+    extra_key: 1                                  # unknown key
+    dashboards:
+      missing-file:
+        json_filepath: does-not-exist.json        # file not found
+      not-an-object:
+        json_filepath: dashboards/array.json      # JSON is not an object
+      no-path: {}                                 # json_filepath missing
+      wrong-shape: dashboards/exported.json       # item is not a mapping

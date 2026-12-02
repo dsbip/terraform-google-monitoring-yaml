@@ -1,0 +1,93 @@
+# =============================================================================
+# BASIC EXAMPLE
+#
+# One proc/ops project pair with a dashboard, a logs-based metric, an email
+# channel and an alert on that metric. See ../complete/monitoring.yaml for
+# every supported field and ../../structure.yaml for the full reference.
+# =============================================================================
+
+# Everything the module reads lives under the top-level "monitoring" key.
+monitoring:
+
+  # [KEY_ID]: a name you choose for this proc/ops pair. Terraform addresses
+  # the resources below as "<KEY_ID>/<ID>", e.g. "shop/order-errors".
+  shop:
+    # Project that produces the logs and metrics (proc / ingestion project).
+    proc_project_id: acme-shop-proc
+    # Project that holds the dashboards, channels and alert policies
+    # (ops / monitoring project). The proc project is added to its metrics
+    # scope automatically, so its metrics can be charted and alerted on here.
+    ops_project_id: acme-shop-ops
+
+    # -------------------------------------------------------------------------
+    # Dashboards: [DASHBOARD_ID] is the dashboard's display name.
+    # -------------------------------------------------------------------------
+    dashboards:
+      Shop overview:
+        # Dashboard definition in Cloud Monitoring's JSON format, relative to
+        # this file (an export from the console works as-is).
+        json_filepath: dashboards/shop-overview.json
+
+    # -------------------------------------------------------------------------
+    # Logs-based metrics: counted from log entries of the proc project.
+    # -------------------------------------------------------------------------
+    logging_metrics:
+      # [METRIC_ID]: shown as the metric's display name.
+      Order errors:
+        # Logging query that selects the log entries to count. Filters contain
+        # double quotes, so the whole value is wrapped in single quotes.
+        filter: 'resource.type="cloud_run_revision" AND resource.labels.service_name="orders" AND severity>=ERROR'
+        description: Error log entries written by the orders service
+        metric:
+          # The metric type becomes logging.googleapis.com/user/order_errors
+          name: order_errors
+          # A counter: one point per matching log entry.
+          kind: DELTA
+          type: INT64
+
+    # -------------------------------------------------------------------------
+    # Notification channels: where alerts are sent.
+    # -------------------------------------------------------------------------
+    notification_channels:
+      # [CHANNEL_ID]: referenced from alert_policies.<POLICY_ID>.channels.
+      shop-team:
+        name: Shop team
+        description: Shop team mailing list
+        type: email
+        email: shop-team@example.com
+
+    # -------------------------------------------------------------------------
+    # Alert policies.
+    # -------------------------------------------------------------------------
+    alert_policies:
+      # [POLICY_ID]
+      order-errors:
+        name: Orders service is logging errors
+        # METRICS = conditions on time series (threshold / absent).
+        type: METRICS
+        description: Fires when the orders service logs more than 5 errors in 5 minutes
+        # How multiple conditions combine (only one condition here).
+        combiner: OR
+        # Markdown sent with every notification.
+        doc_content: |
+          The orders service logged more than 5 errors in the last 5 minutes.
+          Check the service logs in the proc project.
+        severity: ERROR
+        channels:
+          - shop-team
+        conditions:
+          # [CONDITION_ID]
+          too-many-errors:
+            name: More than 5 errors in 5 minutes
+            type: threshold
+            # The logs-based metric above (it is created before the policy).
+            filter: 'metric.type="logging.googleapis.com/user/order_errors" AND resource.type="cloud_run_revision"'
+            comparison: COMPARISON_GT
+            threshold_value: 5
+            # How long the condition must hold before an incident opens.
+            duration: 0s
+            aggregations:
+              # [AGG_ID]: sum the errors over 5-minute windows.
+              per-5-minutes:
+                alignment_period: 300s
+                per_series_aligner: ALIGN_SUM

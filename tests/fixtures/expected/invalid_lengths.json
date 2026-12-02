@@ -1,0 +1,10 @@
+[
+  "monitoring.e.alert_policies.long-doc.conditions.t.denominator_filter: must not exceed 2048 characters",
+  "monitoring.e.alert_policies.long-doc.conditions.t.filter: must not exceed 2048 characters",
+  "monitoring.e.alert_policies.long-doc.doc_content: the documentation content must not exceed 8192 characters",
+  "monitoring.e.alert_policies.long-doc.email_subject: must not exceed 10240 characters",
+  "monitoring.e.alert_policies.near-limit.conditions.q.alert_rule: must not exceed 2048 characters",
+  "monitoring.e.alert_policies.near-limit.conditions.q.rule_group: must not exceed 2048 characters",
+  "monitoring.e.alert_policies.near-limit.labels: at most 64 labels are allowed",
+  "monitoring.e.services.s.labels.k: invalid label value 'vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv' (only lowercase letters, digits, '_' or '-' are allowed, max 63 characters)"
+]

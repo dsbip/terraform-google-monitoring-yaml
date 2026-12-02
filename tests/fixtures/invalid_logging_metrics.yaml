@@ -1,0 +1,45 @@
+# Logs-based metric errors (tests/config_validation.tftest.hcl).
+monitoring:
+  e:
+    proc_project_id: proc-project-1
+    ops_project_id: ops-project-1
+    logging_metrics:
+      m1:
+        filter: x
+        bucket_name: bucket1                            # not a full bucket name
+        project_id: Bad_Project                         # invalid project ID
+        metric:
+          name: /bad                                    # starts with "/"
+          kind: weird                                   # invalid kind
+          type: STRING
+          unit: ms                                      # unit not allowed for STRING
+          labels:
+            l1: { key: a, description: d, type: FLOAT } # invalid label type
+            l2: { key: a, description: d }              # duplicate key, no extractors
+        label_extractor:
+          b: EXTRACT(x)                                 # no label with key b
+        bucket_options:                                 # only for DISTRIBUTION, two layouts
+          linear_buckets: { num_finite_buckets: 0, width: -1, offset: 0 }
+          explicit_buckets: { bounds: [3, 2] }
+      m2:
+        filter: y
+        metric: { name: dist, kind: GAUGE, type: DISTRIBUTION }   # GAUGE, no extractor, no buckets
+      m3:
+        metric: "not-a-mapping"                         # filter missing, metric not a mapping
+      m4:
+        filter: z
+        metric: { name: dist, kind: delta, type: distribution }   # same project/name as m2
+        value_extractor: EXTRACT(a)
+        bucket_options:
+          exponential_buckets: { num_finite_buckets: 1.5, growth_factor: 1, scale: 0 }
+      m5:
+        filter: z
+        metric: { name: explicit, kind: DELTA, type: DISTRIBUTION, labels: { l: { key: k, description: d } } }
+        value_extractor: EXTRACT(a)
+        label_extractor: { k: }                         # empty extractor
+        bucket_options:
+          explicit_buckets: { bounds: [] }              # no bounds
+      m6:
+        filter: z
+        metric: { name: m6, kind: DELTA, type: INT64 }
+        unknown: 1                                      # unknown key

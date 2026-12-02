@@ -1,0 +1,125 @@
+# Valid file exercising defaults, normalization and references.
+# Asserted by tests/config_normalization.tftest.hcl and tests/module.tftest.hcl.
+x-anchors:
+  agg: &agg
+    alignment_period: 60
+    per_series_aligner: align_rate
+
+monitoring:
+  main:
+    proc_project_id: proc-project-1
+    ops_project_id: ops-project-1
+    dashboards:
+      Main dashboard:
+        json_filepath: dashboards/exported.json
+    logging_metrics:
+      Counter:
+        filter: severity>=ERROR
+        metric:
+          name: counter_metric
+          kind: delta
+          type: int64
+          labels:
+            l1:
+              key: svc
+              description: Service
+        label_extractor:
+          svc: EXTRACT(resource.labels.service_name)
+      Linear:
+        filter: x
+        metric: { name: linear, kind: DELTA, type: DISTRIBUTION }
+        value_extractor: EXTRACT(jsonPayload.v)
+        bucket_options:
+          linear_buckets: { num_finite_buckets: 10, width: 5, offset: 0 }
+      Explicit:
+        filter: x
+        project_id: other-project-1
+        metric: { name: explicit, kind: DELTA, type: DISTRIBUTION, unit: s }
+        value_extractor: EXTRACT(jsonPayload.v)
+        bucket_options:
+          explicit_buckets: { bounds: [0.5, 1, 2.5] }
+    notification_channels:
+      mail: { name: Mail, description: d, type: EMAIL, email: team@example.com, user_labels: { team: ops, empty: } }
+      topic: { name: Topic, description: d, type: pubsub, topic: projects/ops-project-1/topics/t, enabled: off }
+      hook-yaml: { name: Hook, description: d, type: webhook_auth_token, webhook_url: "https://example.com/a?b=c", auth_token: "yaml token&1" }
+      hook-var: { name: Hook2, description: d, type: webhook_auth_token, webhook_url: "https://example.com/hook" }
+    alert_policies:
+      metrics:
+        name: Metrics policy
+        type: metrics
+        description: Policy description
+        combiner: and
+        doc_content: Doc content
+        email_subject: Subject
+        severity: critical
+        active_duration: 1800
+        channels: [mail, topic, shared/oncall, projects/ops-project-1/notificationChannels/42]
+        labels: { team: ops }
+        conditions:
+          b-second:
+            name: Second
+            type: absent
+            filter: f
+            duration: 120
+            trigger: {}
+          a-first:
+            name: First
+            type: THRESHOLD
+            filter: f
+            duration: "60"
+            comparison: comparison_lt
+            threshold_value: "0.5"
+            evaluation_missing_data: evaluation_missing_data_no_op
+            trigger: { percent: 50 }
+            aggregations:
+              z: { <<: *agg, cross_series_reducer: reduce_none, group_by_fields: [resource.label.zone] }
+              a: { alignment_period: 120s, per_series_aligner: ALIGN_NONE }
+            denominator_filter: g
+            denominator_aggregations:
+              d: *agg
+      log:
+        name: Log policy
+        type: LOG
+        description: d
+        combiner: OR
+        doc_content: d
+        incidents_per_duration: 300.0
+        channels: [hook-yaml, hook-var]
+        conditions:
+          m: { name: m, type: matched_log, filter: f, label_extractors: { k: EXTRACT(x) } }
+      prom:
+        name: Prom
+        type: QUERY
+        description: d
+        combiner: OR
+        doc_content: d
+        enabled: no
+        conditions:
+          q: { name: q, type: promql, query: up, duration: 0.5s, evaluation_interval: 30, labels: { a: b }, rule_group: g, alert_rule: r }
+    services:
+      svc: { name: Service, resource_name: //x/y, labels: { tier: web } }
+    slos:
+      rolling: { name: r, goal: 0.9999, service: svc, rolling_days: 30, labels: { a: b }, window_based_sli: { period: 86400, good_bad_metric_filter: f } }
+      calendar: { name: c, goal: 0.5, service: shared/svc, calendar_period: fortnight, request_based_sli: { total_ratio: { good_service_filter: g, bad_service_filter: b } } }
+      external: { name: e, goal: 0.9, service: projects/ext-project-1/services/ext-svc, rolling_days: 1, basic_sli: { threshold: "0.25s" } }
+      dist: { name: d, goal: 0.9, service: svc, rolling_days: 1, request_based_sli: { distribution_cut: { filter: f, range: { min: 1 } } } }
+      trt: { name: t, goal: 0.9, service: svc, rolling_days: 1, window_based_sli: { period: 60s, total_ratio_threshold: { threshold: 0.5, distribution_cut: { filter: f, range: { max: 9 } } } } }
+      mean: { name: m, goal: 0.9, service: svc, rolling_days: 1, window_based_sli: { period: 300s, metric_mean_in_range: { time_series: t, range: { min: 1, max: 2 } } } }
+      sum: { name: s, goal: 0.9, service: svc, rolling_days: 1, window_based_sli: { period: 3600s, metric_sum_in_range: { time_series: t, range: { max: 5 } } } }
+  shared:
+    proc_project_id: proc-project-2
+    ops_project_id: ops-project-1
+    notification_channels:
+      oncall: { name: Oncall, description: d, type: email, email: oncall@example.com }
+    services:
+      svc: { name: Shared service, resource_name: //x/z }
+  dup-link:
+    proc_project_id: proc-project-2
+    ops_project_id: ops-project-1
+  ignored:
+    proc_project_id: proc-project-3
+    ops_project_id: ops-project-1
+    ignore_linkage: yes
+  self:
+    proc_project_id: ops-project-2
+    ops_project_id: ops-project-2

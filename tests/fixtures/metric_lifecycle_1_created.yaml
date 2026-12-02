@@ -1,0 +1,10 @@
+# Step 1 of the logs-based metric lifecycle test (tests/lifecycle.tftest.hcl).
+monitoring:
+  e:
+    proc_project_id: proc-project-1
+    ops_project_id: proc-project-1
+    logging_metrics:
+      Errors:
+        filter: severity>=ERROR
+        description: Error entries
+        metric: { name: errors, kind: DELTA, type: INT64 }

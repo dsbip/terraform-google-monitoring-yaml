@@ -1,0 +1,10 @@
+# Step 3 of the logs-based metric lifecycle test: only the description changed.
+monitoring:
+  e:
+    proc_project_id: proc-project-1
+    ops_project_id: proc-project-1
+    logging_metrics:
+      Errors:
+        filter: severity>=ERROR
+        description: Error log entries
+        metric: { name: errors_v2, kind: DELTA, type: INT64 }

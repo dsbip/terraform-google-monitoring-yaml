@@ -1,0 +1,3 @@
+[
+  "tests/fixtures/comments_only.yaml: the YAML document must contain a top-level 'monitoring' mapping (see structure.yaml)"
+]

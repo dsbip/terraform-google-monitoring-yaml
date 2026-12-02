@@ -1,0 +1,53 @@
+# Condition and aggregation errors (tests/config_validation.tftest.hcl).
+monitoring:
+  e:
+    proc_project_id: proc-project-1
+    ops_project_id: ops-project-1
+    alert_policies:
+      metrics:
+        name: p
+        type: METRICS
+        description: d
+        combiner: OR
+        doc_content: d
+        conditions:
+          t1:
+            name: t
+            type: threshold                           # filter missing
+            comparison: COMPARISON_GE                 # unsupported comparison
+            duration: 90s                             # not a multiple of 60s
+            evaluation_missing_data: bogus            # invalid value
+            trigger: { count: 1, percent: 150 }       # both set, percent > 100
+            query: nope                               # not applicable to threshold
+            denominator_aggregations:                 # requires denominator_filter
+              d1: { per_series_aligner: ALIGN_MEAN }  # aligner without alignment_period
+          t2:
+            name: t
+            type: absent
+            filter: f
+            duration: 60s                             # absent needs >= 120s
+            aggregations:
+              a1: { alignment_period: 30s, per_series_aligner: ALIGN_FOO, cross_series_reducer: REDUCE_SUM }  # period < 60s, invalid aligner
+              a2: { cross_series_reducer: REDUCE_SUM }                     # reducer without aligner and period
+              a3: { per_series_aligner: align_mean, alignment_period: 90001s }   # period > 90000s
+          t3: { name: t, type: unknown }                                    # invalid type
+          t4: { type: threshold, filter: f, duration: 0, comparison: COMPARISON_LT, evaluation_missing_data: EVALUATION_MISSING_DATA_ACTIVE, trigger: { count: 0 } }  # name missing, missing-data needs duration >= 60s, count 0
+          t5: { name: t, type: threshold, filter: f, duration: 5m, comparison: COMPARISON_GT }   # "5m" is not a duration in seconds
+      query:
+        name: p
+        type: QUERY
+        description: d
+        combiner: OR
+        doc_content: d
+        conditions:
+          q1: { name: q, type: promql, query: up, duration: 0s, evaluation_interval: 45s, alert_rule: "bad-name", labels: { "bad-label": x }, filter: f }   # interval, alert_rule, label name, filter not applicable
+          q2: { name: q, type: promql, duration: 0s }                     # query missing
+      log:
+        name: p
+        type: LOG
+        description: d
+        combiner: OR
+        doc_content: d
+        incidents_per_duration: 300
+        conditions:
+          m: { name: m, type: matched_log, filter: f, label_extractors: { a: }, trigger: { count: 1 } }   # empty extractor, trigger not applicable

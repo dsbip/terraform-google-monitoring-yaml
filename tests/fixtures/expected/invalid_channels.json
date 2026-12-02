@@ -1,0 +1,19 @@
+[
+  "monitoring.e.notification_channels.c1.type: 'sms' is not valid, expected one of email, pubsub, webhook_auth_token",
+  "monitoring.e.notification_channels.c2.email: 'not-an-email' is not a valid email address",
+  "monitoring.e.notification_channels.c2.topic: not applicable to channels of type 'email'",
+  "monitoring.e.notification_channels.c3.topic: 'my-topic' must be a full topic name like 'projects/<project>/topics/<topic>'",
+  "monitoring.e.notification_channels.c4.webhook_url: must be an http:// or https:// URL",
+  "monitoring.e.notification_channels.c4.webhook_url: must not already contain the 'auth_token' query parameter, provide the token through 'auth_token' instead",
+  "monitoring.e.notification_channels.c4: 'auth_token' is required for channels of type 'webhook_auth_token' (set it in the YAML or pass it through the webhook_auth_tokens variable)",
+  "monitoring.e.notification_channels.c5.user_labels.Bad: invalid label key (must start with a lowercase letter and contain only lowercase letters, digits, '_' or '-', max 63 characters)",
+  "monitoring.e.notification_channels.c5.user_labels.Bad: invalid label value 'Value' (only lowercase letters, digits, '_' or '-' are allowed, max 63 characters)",
+  "monitoring.e.notification_channels.c5.user_labels.ok: invalid label value 'x y' (only lowercase letters, digits, '_' or '-' are allowed, max 63 characters)",
+  "monitoring.e.notification_channels.c5: 'email' is required for channels of type 'email'",
+  "monitoring.e.notification_channels.c6.enabled: must be a boolean (true or false)",
+  "monitoring.e.notification_channels.c6: 'description' is required",
+  "monitoring.e.notification_channels.c6: 'topic' is required for channels of type 'pubsub'",
+  "monitoring.e.notification_channels.c7.email: not applicable to channels of type 'webhook_auth_token'",
+  "webhook_auth_tokens: 'e/c1' does not match a notification channel of type 'webhook_auth_token' (keys must be \"<KEY_ID>/<CHANNEL_ID>\")",
+  "webhook_auth_tokens: 'e/missing' does not match a notification channel of type 'webhook_auth_token' (keys must be \"<KEY_ID>/<CHANNEL_ID>\")"
+]

@@ -1,0 +1,3 @@
+# "monitoring" must be a mapping of [KEY_ID] => entry, not a list.
+monitoring:
+  - proc_project_id: proc-project-1

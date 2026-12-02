@@ -1,0 +1,17 @@
+{
+  "name": "projects/123456789012/dashboards/0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0",
+  "etag": "4ed9c2ba6e0c2c5b8a5d3d3e1b9a7f6c",
+  "displayName": "Name from the export",
+  "gridLayout": {
+    "columns": "2",
+    "widgets": [
+      {
+        "title": "Notes",
+        "text": {
+          "content": "Exported dashboard",
+          "format": "MARKDOWN"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,173 @@
+# =============================================================================
+# STRUCTURE REFERENCE for the monitoring YAML file read by this module.
+#
+# This file documents the format, it is NOT a valid input file: the text to the
+# right of every key is its description. Ready-to-use, fully commented input
+# files are in examples/basic, examples/complete and examples/multi-project.
+#
+#   [UPPER_CASE_ID]    a name you choose (a mapping key), e.g. [KEY_ID] -> my-app
+#   [Required]         must be set
+#   [Optional]         may be omitted (the default is given in the description)
+#   [Required - `x`]   required for type `x` only (likewise [Optional - `x`])
+#   (n)                numbered alternatives, configure only one of them
+#   - extension        accepted by this module in addition to the original
+#                      structure (see README.md, "Extensions")
+#
+# Every [..._ID] level is a YAML mapping keyed by the ID (not a list), except
+# `channels`, which is a list of [CHANNEL_ID]s.
+# =============================================================================
+monitoring:
+  [KEY_ID]:                               [Required] ID for this proc/ops entry (must not contain '/')
+    proc_project_id:                      [Required] Proc/Ingestion project id used to link with ops project
+    ops_project_id:                       [Required] Ops/Monitoring project id where the dashboards are held
+    ignore_linkage:                       [Optional] Whether to ignore the ops to proc linkage, defaults to false
+    dashboards:                           [Optional] List of dashboards to create
+      [DASHBOARD_ID]:                     [Required] Display name / Unique id for the dashboard
+        json_filepath:                    [Required] Path to the JSON file containing the dashboard spec (relative paths are resolved from the directory of this YAML file)
+    logging_metrics:                      [Optional] List of custom logging metrics to create
+      [METRIC_ID]:                        [Required] Display name / Unique id for the custom logging metric
+        filter:                           [Required] Filter used for the logging metric
+        description:                      [Optional] The description of the logging metric
+        project_id:                       [Optional] The project to host the custom log metric, defaults to the proc_project_id above
+        bucket_name:                      [Optional] The full URI for the logging bucket that owns the Log Metric (projects/<project>/locations/<location>/buckets/<bucket>). Note, only Log Buckets in projects are supported and the bucket has to be in the same project as the metric
+        metric:                           [Required] Must specify a metric block
+          name:                           [Required] The name of the metric (the metric type becomes logging.googleapis.com/user/<name>)
+          kind:                           [Required] Whether the metric records instantaneous values, changes to a value, etc. Allowed values are, `DELTA`, `GAUGE` or `CUMULATIVE`
+          type:                           [Required] What the type of measurement is. Possible values are `BOOL`, `INT64`, `DOUBLE`, `STRING`, `DISTRIBUTION` or `MONEY`. A `DISTRIBUTION` metric must use kind `DELTA`
+          unit:                           [Optional] The unit in which the metric value is reported. It is only applicable if the valueType is `INT64`, `DOUBLE` or `DISTRIBUTION`.
+          labels:                         [Optional] List of labels to include
+            [LABEL_ID]:                   [Required] The Id of the label
+              key:                        [Required] The key of the label (must also be a key of label_extractor)
+              description:                [Required] The description of the label
+              type:                       [Optional] The type of the label, default is STRING. Possible values are `STRING`, `BOOL` and `INT64`
+        value_extractor:                  [Optional] Required when using a distribution logs-based metric to extract the values to record from a log entry. Two functions are supported for value extraction - EXTRACT(field) or REGEXP_EXTRACT(field, regex).
+        label_extractor:                  [Optional] A map from a label key string to an extractor expression which is used to extract data from a log entry field and assign as the label value.
+        bucket_options:                   [Optional - extension] Histogram buckets, required when the metric type is `DISTRIBUTION`. Configure only ONE of the three below
+          linear_buckets:                 [Optional (1)] Finite buckets of equal width: bucket i covers [offset + width * (i - 1), offset + width * i)
+            num_finite_buckets:           [Required] Number of finite buckets, a whole number greater than 0
+            width:                        [Required] Width of each finite bucket, greater than 0
+            offset:                       [Required] Lower bound of the first finite bucket
+          exponential_buckets:            [Optional (2)] Finite buckets growing exponentially: bucket i covers [scale * growth_factor ^ (i - 1), scale * growth_factor ^ i)
+            num_finite_buckets:           [Required] Number of finite buckets, a whole number greater than 0
+            growth_factor:                [Required] Growth factor between consecutive buckets, greater than 1
+            scale:                        [Required] Lower bound of the first finite bucket, greater than 0
+          explicit_buckets:               [Optional (3)] Explicit bucket boundaries
+            bounds:                       [Required] List of bucket boundaries in strictly increasing order, e.g. [0, 10, 100, 1000]
+    notification_channels:                [Optional] List of notification channels to create
+      [CHANNEL_ID]:                       [Required] Key of the channel
+        name:                             [Required] The display name of the channel
+        description:                      [Required] The description of the channel
+        type:                             [Required] The type of channel to create, supported types are `email`, `pubsub` and `webhook_auth_token`
+        # Depending on the type, you must provide one of three below values
+        email:                            [Optional(1)] The email address associated with the channel, must be provided if you chose type `email`
+        topic:                            [Optional(2)] The PubSub topic associated with the channel (projects/<project>/topics/<topic>), must be provided if you chose type `pubsub`
+        webhook_url:                      [Optional(3.a)] The url associated with the channel, must be provided if you chose type `webhook_auth_token`
+        auth_token:                       [Optional(3.b)] The authentication token for a webhook, this also must be provided if you chose type `webhook_auth_token`, note, this is not basic_auth but token_auth. Basic_auth is not supported. Can instead be passed through the module variable `webhook_auth_tokens` to keep it out of this file
+        enabled:                          [Optional] Whether the channel is enabled or not, defaults to true
+        user_labels:                      [Optional] Map of user labels to assign to the channel, defaults to {}
+          key: value
+    alert_policies:                       [Optional] List of alert policies to create
+      [POLICY_ID]:                        [Required] Key of the policy
+        name:                             [Required] The display name of the alert policy
+        type:                             [Required] The type of alert policy, valid values are `QUERY` (promql conditions), `METRICS` (threshold / absent conditions) or `LOG` (one matched_log condition)
+        description:                      [Required] The description of the alert policy
+        combiner:                         [Required] The combiner for the alert policy, valid values are `AND`, `OR`, and `AND_WITH_MATCHING_RESOURCE`
+        doc_content:                      [Required] The documentation content sent in the alert policy to the notification channels (markdown, at most 8192 characters)
+        email_subject:                    [Optional] The subject of the email sent via this alert policy, defaults to null (google will supply the subject)
+        incidents_per_duration:           [Required - `matched_log`] How often in seconds the incidents should be reported (only for policies of type `LOG`)
+        enabled:                          [Optional] Whether the alert policy is enabled or not, defaults to true
+        severity:                         [Optional] The severity of an alert policy indicates how important incidents generated by that policy are. The severity level will be displayed on the Incident detail page and in notifications. Possible values are; `CRITICAL`, `ERROR` and `WARNING`. Default to null.
+        active_duration:                  [Optional] How long the incident should stay alive for (without receiving data) before closing
+        channels:                         [Optional] List of notification channels to alert
+          - [CHANNEL_ID]                  [Required] ID of the channel (from above) to notify if this alert policy triggers. Extensions: "<KEY_ID>/<CHANNEL_ID>" for a channel of another entry with the same ops_project_id, or the full name projects/<project>/notificationChannels/<id> of an existing channel
+        labels:                           [Optional] Map of labels to assign to the alert policy, defaults to {}
+          key: value
+        conditions:                       [Required] The condition specification (1 to 6 conditions, applied in [CONDITION_ID] order)
+          [CONDITION_ID]:                 [Required] The ID of the condition to specify
+            name:                         [Required] The display name of the condition
+            type:                         [Required] The type of condition you will specify, valid values are `absent`, `threshold`, `matched_log` or `promql`
+            # The below fields are required/optional for certain types, some are not, see the [Required] section for the specified types
+            filter:                       [Required - `matched_log`/`threshold`/`absent`] The filter provided to the alert policy (the Cloud Monitoring API requires a filter for `absent` and `threshold` conditions as well)
+            threshold_value:              [Optional - `threshold`] A value against which to compare the time series
+            query:                        [Required - `promql`] The PromQL query language query
+            duration:                     [Required - `threshold`/`absent`/`promql`] The amount of time that a time series must fail to report new data to be considered failing, must be provided in seconds as minutes i.e. 0s, 60s, 120s. (`absent`: at least 120s)
+            comparison:                   [Required - `threshold`] The comparison to apply between the time series (left) and the threshold_value (right), valid values are `COMPARISON_GT` or `COMPARISON_LT`
+            label_extractors:             [Optional - `matched_log`] Only used for type `matched_log`. Map of label key to extractor expression, e.g. EXTRACT(resource.labels.pod_name)
+            evaluation_missing_data:      [Optional - `threshold`] A condition control that determines how metric-threshold conditions are evaluated when data stops arriving. Possible values are; `EVALUATION_MISSING_DATA_INACTIVE`, `EVALUATION_MISSING_DATA_ACTIVE`, `EVALUATION_MISSING_DATA_NO_OP`. Defaults to null. Requires a duration of at least 60s
+            evaluation_interval:          [Optional - `promql`] How often this rule should be evaluated. Must be a positive multiple of 30 seconds or missing. The default value is 30 seconds represent as a string `30s`
+            labels:                       [Optional - `promql`] Labels to add to or overwrite in the PromQL query result. Label names must be valid. Label values can be templatized by using variables. The only available variable names are the names of the labels in the PromQL result, including "__name__" and "value". "labels" may be empty. This field is intended to be used for organizing and identifying the AlertPolicy
+              key: value
+            rule_group:                   [Optional - `promql`] The rule group name of this alert in the corresponding Prometheus configuration file. Some external tools may require this field to be populated correctly in order to refer to the original Prometheus configuration file. The rule group name and the alert name are necessary to update the relevant AlertPolicies in case the definition of the rule group changes in the future. Defaults to null
+            alert_rule:                   [Optional - `promql`] The alerting rule name of this alert in the corresponding Prometheus configuration file. Some external tools may require this field to be populated correctly in order to refer to the original Prometheus configuration file. The rule group name and the alert name are necessary to update the relevant AlertPolicies in case the definition of the rule group changes in the future. This field is optional. If this field is not empty, then it must be a valid Prometheus label name
+            trigger:                      [Optional - `threshold`/`absent`] Trigger block, only used for types `absent` and `threshold`. Set only one of count or percent
+              count:                      [Optional] The absolute number of time series that must fail the predicate for the condition to be triggered, defaults to null
+              percent:                    [Optional] The percentage of time series that must fail the predicate for the condition to be triggered, defaults to null
+            aggregations:                 [Optional - `threshold`/`absent`] Map of aggregations to define, only applicable for types `threshold` or `absent` (applied in [AGG_ID] order)
+              [AGG_ID]:                   [Required] The ID of the aggregation
+                alignment_period:         [Optional] The alignment period for per-time series alignment. If present, alignmentPeriod must be at least 60 seconds (at most 90000 seconds), defaults to empty string. Required when per_series_aligner or cross_series_reducer is set to anything else than `ALIGN_NONE` / `REDUCE_NONE`
+                per_series_aligner:       [Optional] The approach to be used to align individual time series, defaults to `ALIGN_NONE`. Possible values are `ALIGN_NONE`, `ALIGN_DELTA`, `ALIGN_RATE`, `ALIGN_INTERPOLATE`, `ALIGN_NEXT_OLDER`, `ALIGN_MIN`, `ALIGN_MAX`, `ALIGN_MEAN`, `ALIGN_COUNT`, `ALIGN_SUM`, `ALIGN_STDDEV`, `ALIGN_COUNT_TRUE`, `ALIGN_COUNT_FALSE`, `ALIGN_FRACTION_TRUE`, `ALIGN_PERCENTILE_99`, `ALIGN_PERCENTILE_95`, `ALIGN_PERCENTILE_50`, `ALIGN_PERCENTILE_05` or `ALIGN_PERCENT_CHANGE`
+                group_by_fields:          [Optional] The set of fields to preserve when crossSeriesReducer is specified. The groupByFields determine how the time series are partitioned into subsets prior to applying the aggregation function, defaults to an empty []
+                cross_series_reducer:     [Optional] The approach to be used to combine time series, defaults to `REDUCE_NONE` (a reducer other than `REDUCE_NONE` requires a per_series_aligner and an alignment_period). Possible values are `REDUCE_NONE`, `REDUCE_MEAN`, `REDUCE_MIN`, `REDUCE_MAX`, `REDUCE_SUM`, `REDUCE_STDDEV`, `REDUCE_COUNT`, `REDUCE_COUNT_TRUE`, `REDUCE_COUNT_FALSE`, `REDUCE_FRACTION_TRUE`, `REDUCE_PERCENTILE_99`, `REDUCE_PERCENTILE_95`, `REDUCE_PERCENTILE_50` or `REDUCE_PERCENTILE_05`
+            denominator_filter:           [Optional - `threshold` - extension] A filter that identifies the time series used as the denominator of a ratio compared with the threshold_value (the `filter` time series is the numerator). Required when denominator_aggregations is set
+            denominator_aggregations:     [Optional - `threshold`] Map of denominator aggregations to define, only applicable for type `threshold` (applied in [DENOM_AGG_ID] order)
+              [DENOM_AGG_ID]:             [Required] The ID of the denominator aggregation
+                alignment_period:         [Optional] The alignment period for per-time series alignment. If present, alignmentPeriod must be at least 60 seconds (at most 90000 seconds), defaults to empty string. Required when per_series_aligner or cross_series_reducer is set to anything else than `ALIGN_NONE` / `REDUCE_NONE`
+                per_series_aligner:       [Optional] The approach to be used to align individual time series, defaults to `ALIGN_NONE`. Possible values are `ALIGN_NONE`, `ALIGN_DELTA`, `ALIGN_RATE`, `ALIGN_INTERPOLATE`, `ALIGN_NEXT_OLDER`, `ALIGN_MIN`, `ALIGN_MAX`, `ALIGN_MEAN`, `ALIGN_COUNT`, `ALIGN_SUM`, `ALIGN_STDDEV`, `ALIGN_COUNT_TRUE`, `ALIGN_COUNT_FALSE`, `ALIGN_FRACTION_TRUE`, `ALIGN_PERCENTILE_99`, `ALIGN_PERCENTILE_95`, `ALIGN_PERCENTILE_50`, `ALIGN_PERCENTILE_05` or `ALIGN_PERCENT_CHANGE`
+                group_by_fields:          [Optional] The set of fields to preserve when crossSeriesReducer is specified. The groupByFields determine how the time series are partitioned into subsets prior to applying the aggregation function, defaults to an empty []
+                cross_series_reducer:     [Optional] The approach to be used to combine time series, defaults to `REDUCE_NONE` (a reducer other than `REDUCE_NONE` requires a per_series_aligner and an alignment_period). Possible values are `REDUCE_NONE`, `REDUCE_MEAN`, `REDUCE_MIN`, `REDUCE_MAX`, `REDUCE_SUM`, `REDUCE_STDDEV`, `REDUCE_COUNT`, `REDUCE_COUNT_TRUE`, `REDUCE_COUNT_FALSE`, `REDUCE_FRACTION_TRUE`, `REDUCE_PERCENTILE_99`, `REDUCE_PERCENTILE_95`, `REDUCE_PERCENTILE_50` or `REDUCE_PERCENTILE_05`
+    services:                             [Optional] List of custom services to define
+      [SERVICE_ID]:                       [Required] Key of the service
+        name:                             [Required] Display name of the service
+        resource_name:                    [Required] The full name of the resource that defines this service. Formatted as described in (resource_names)[https://cloud.google.com/apis/design/resource_names]
+        labels:                           [Optional] Map of labels to assign to the service, defaults to {}
+          key: value
+    slos:                                 [Optional] List of slos to define
+      [SLO_ID]:                           [Required] Key of the slo
+        name:                             [Required] Display name of the slo
+        goal:                             [Required] Fraction of the service that must be met for the slo to be considered good, must be between 0 < goal <= 0.9999
+        service:                          [Required] ID of the service (see above). Extensions: "<KEY_ID>/<SERVICE_ID>" for a service of another entry (the slo is created in that entry's ops project), or the full name projects/<project>/services/<id> of an existing service (the slo is created in that project)
+        rolling_days:                     [Required (A)] A rolling time period, semantically "in the past X days". Must be between 1 to 30 days, inclusive. Configure exactly ONE of rolling_days (A) or calendar_period (B)
+        calendar_period:                  [Required (B)] A calendar period, semantically "since the start of the current <period>". Possible values are `DAY`, `WEEK`, `FORTNIGHT`, and `MONTH`
+        labels:                           [Optional] Map of labels to assign to the slo, defaults to {}
+          key: value
+        ## You must configure only ONE of the below, `basic_sli`, `request_based_sli` or `window_based_sli`
+        ## Basic SLI
+        basic_sli:                        [Optional (1)] Basic Service-Level Indicator (SLI), only for services Cloud Monitoring detects automatically (e.g. App Engine or Istio services), referenced by their full name. Not available for the custom services defined under `services`, use `request_based_sli` or `window_based_sli` for those
+          threshold:                      [Required] A duration string, e.g. 10s. Good service is defined to be the count of requests made to this service that return in no more than threshold
+        ## Request Based SLI
+        request_based_sli:                [Optional (2)] Request-based SLI defines a SLI for which atomic units of service are counted directly
+          ## You must configure only ONE of the below, total_ratio or distribution_cut
+          total_ratio:                    [Optional (2.1)] Good & Bad service quantifying the total service ratio
+            good_service_filter:          [Required] A TimeSeries monitoring filter quantifying good service provided. Must have ValueType = DOUBLE or ValueType = INT64 and must have MetricKind = DELTA or MetricKind = CUMULATIVE
+            bad_service_filter:           [Required] A TimeSeries monitoring filter quantifying bad service provided, either demanded service that was not provided or demanded service that was of inadequate quality. Must have ValueType = DOUBLE or ValueType = INT64 and must have MetricKind = DELTA or MetricKind = CUMULATIVE
+          distribution_cut:               [Optional (2.2)] Used when good_service is defined by a count of values aggregated in a Distribution that fall into a good range. The total_service is the total count of all values aggregated in the Distribution. Defines a distribution TimeSeries filter and thresholds used for measuring good service and total service
+            filter:                       [Required] A TimeSeries monitoring filter aggregating values to quantify the good service provided. Must have ValueType = DISTRIBUTION and MetricKind = DELTA or MetricKind = CUMULATIVE
+            range:                        [Required] Define the range, at least one of `min` or `max` must be set
+              min:                        [Optional] Min value for the range (inclusive). If not given, will be set to "-infinity", defining an open range "< range.max"
+              max:                        [Optional] max value for the range (inclusive). If not given, will be set to "infinity", defining an open range ">= range.min"
+        ## Window Based SLI
+        window_based_sli:                 [Optional (3)] Windows-based SLI defines the criteria for time windows
+          period:                         [Required] Duration over which window quality is evaluated, given as a duration string "{X}s" representing X seconds. Must be an integer fraction of a day and at least 60s
+          ## You must configure only ONE of the below, good_bad_metric_filter, total_ratio_threshold, metric_mean_in_range, metric_sum_in_range
+          good_bad_metric_filter:         [Optional (3.1)] The good_bad metric filter to supply: a monitoring filter specifying a TimeSeries with ValueType = BOOL. The window is good if any true values appear in the window
+          total_ratio_threshold:          [Optional (3.2)] A window is good if its performance (the ratio of good service) is high enough
+            threshold:                    [Required] If the window performance is >= threshold, the window is counted as good (between 0 and 1)
+            ## You must configure only ONE of the below, total_ratio or distribution_cut
+            total_ratio:                  [Optional (3.2.a)] Good & Bad service quantifying the total service ratio
+              good_service_filter:        [Required] A TimeSeries monitoring filter quantifying good service provided. Must have ValueType = DOUBLE or ValueType = INT64 and must have MetricKind = DELTA or MetricKind = CUMULATIVE
+              bad_service_filter:         [Required] A TimeSeries monitoring filter quantifying bad service provided, either demanded service that was not provided or demanded service that was of inadequate quality. Must have ValueType = DOUBLE or ValueType = INT64 and must have MetricKind = DELTA or MetricKind = CUMULATIVE
+            distribution_cut:             [Optional (3.2.b)] Used when good_service is defined by a count of values aggregated in a Distribution that fall into a good range. The total_service is the total count of all values aggregated in the Distribution. Defines a distribution TimeSeries filter and thresholds used for measuring good service and total service
+              filter:                     [Required] A TimeSeries monitoring filter aggregating values to quantify the good service provided. Must have ValueType = DISTRIBUTION and MetricKind = DELTA or MetricKind = CUMULATIVE
+              range:                      [Required] Define the range, at least one of `min` or `max` must be set
+                min:                      [Optional] Min value for the range (inclusive). If not given, will be set to "-infinity", defining an open range "< range.max"
+                max:                      [Optional] max value for the range (inclusive). If not given, will be set to "infinity", defining an open range ">= range.min"
+          metric_mean_in_range:           [Optional (3.3)] Criterion that describes a window as good if the metric's value is in a good range, averaged across returned streams
+            time_series:                  [Required] A monitoring filter specifying the TimeSeries to use for evaluating window The provided TimeSeries must have ValueType = INT64 or ValueType = DOUBLE and MetricKind = GAUGE. Mean value X should satisfy range.min <= X <= range.max under good service
+            range:                        [Required] Define the range, at least one of `min` or `max` must be set
+              min:                        [Optional] Min value for the range (inclusive). If not given, will be set to "-infinity", defining an open range "< range.max"
+              max:                        [Optional] max value for the range (inclusive). If not given, will be set to "infinity", defining an open range ">= range.min"
+          metric_sum_in_range:            [Optional (3.4)] Criterion that describes a window as good if the metric's value is in a good range, summed across returned streams
+            time_series:                  [Required] A monitoring filter specifying the TimeSeries to use for evaluating window quality. The provided TimeSeries must have ValueType = INT64 or ValueType = DOUBLE and MetricKind = GAUGE. Summed value X should satisfy range.min <= X <= range.max for a good window
+            range:                        [Required] Define the range, at least one of `min` or `max` must be set
+              min:                        [Optional] Min value for the range (inclusive). If not given, will be set to "-infinity", defining an open range "< range.max"
+              max:                        [Optional] max value for the range (inclusive). If not given, will be set to "infinity", defining an open range ">= range.min"

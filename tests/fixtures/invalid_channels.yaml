@@ -1,0 +1,14 @@
+# Notification channel errors (tests/config_validation.tftest.hcl).
+# The test also passes webhook_auth_token_keys = ["e/c1", "e/missing"].
+monitoring:
+  e:
+    proc_project_id: proc-project-1
+    ops_project_id: ops-project-1
+    notification_channels:
+      c1: { name: n, description: d, type: sms }                                     # invalid type
+      c2: { name: n, description: d, type: email, email: not-an-email, topic: projects/p/topics/t }  # bad email, topic not applicable
+      c3: { name: n, description: d, type: pubsub, topic: my-topic }                 # not a full topic name
+      c4: { name: n, description: d, type: webhook_auth_token, webhook_url: "ftp://x?auth_token=1" }  # bad scheme, token in URL, no token
+      c5: { name: n, description: d, type: email, user_labels: { Bad: Value, ok: "x y" } }  # email missing, invalid labels
+      c6: { name: n, type: pubsub, enabled: "nah" }                                  # description and topic missing, not a boolean
+      c7: { name: n, description: d, type: Webhook_Auth_Token, webhook_url: "https://example.com/x", auth_token: t, email: a@b.co }  # email not applicable

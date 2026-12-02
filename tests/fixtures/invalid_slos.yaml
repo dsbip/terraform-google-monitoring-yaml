@@ -1,0 +1,64 @@
+# Service and SLO errors (tests/config_validation.tftest.hcl).
+monitoring:
+  e:
+    proc_project_id: proc-project-1
+    ops_project_id: ops-project-1
+    services:
+      s1: { name: s, resource_name: //x }
+      s2: { name: s }                                   # resource_name missing
+    slos:
+      o1:
+        name: o
+        goal: 1.5                                       # goal > 0.9999
+        service: nosuch                                 # unknown service
+        rolling_days: 31                                # > 30
+        calendar_period: YEAR                           # invalid, and both periods set
+        basic_sli: { threshold: 0s }                    # threshold must be > 0
+        request_based_sli: {}                           # two SLI types, empty request_based_sli
+      o2:
+        name: o
+        goal: 0.9
+        service: s1                                     # no period set
+        window_based_sli:
+          period: 7s                                    # < 60s
+          total_ratio_threshold:                        # two window criteria
+            threshold: 2                                # > 1
+            total_ratio: { good_service_filter: g }     # bad_service_filter missing
+            distribution_cut: { filter: f, range: {} }  # empty range, two ratio types
+          metric_sum_in_range: { time_series: t, range: { min: 5, max: 1 } }   # min > max
+      o3:
+        name: o
+        goal: 0.9
+        service: s1
+        rolling_days: 1
+        window_based_sli: { period: 0s, good_bad_metric_filter: g }   # period 0s
+      o4:
+        name: o
+        goal: 0.9
+        service: s1
+        rolling_days: 1
+        request_based_sli:
+          distribution_cut: { filter: f }               # range missing
+      o5:
+        name: o
+        goal: 0
+        service: projects/p/services                    # not a service resource name
+        rolling_days: 1.5                               # not a whole number
+        window_based_sli: { period: 7000s, metric_mean_in_range: { time_series: t, range: { min: 1 } } }  # 7000s does not divide a day
+      o6:
+        name: o
+        goal: 0.9
+        service: s1                                     # a custom service of this entry...
+        rolling_days: 1
+        basic_sli: { threshold: 1s }                    # ...cannot use a basic SLI
+      o7:
+        name: o
+        goal: 0.9
+        service: f/s3                                   # a custom service of another entry...
+        calendar_period: DAY
+        basic_sli: { threshold: 1s }                    # ...cannot use a basic SLI either
+  f:
+    proc_project_id: proc-project-2
+    ops_project_id: ops-project-2
+    services:
+      s3: { name: s, resource_name: //y }

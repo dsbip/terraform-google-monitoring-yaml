@@ -1,0 +1,15 @@
+[
+  "monitoring.bad/key.proc_project_id: 'P' is not a valid project ID or project number",
+  "monitoring.bad/key: the KEY_ID must not contain '/'",
+  "monitoring.empty-entry: must be a mapping",
+  "monitoring.entry.dashboards.missing-file.json_filepath: file 'tests/fixtures/does-not-exist.json' does not exist",
+  "monitoring.entry.dashboards.no-path: 'json_filepath' is required",
+  "monitoring.entry.dashboards.not-an-object.json_filepath: 'tests/fixtures/dashboards/array.json' must contain a JSON object (a Cloud Monitoring dashboard definition)",
+  "monitoring.entry.dashboards.wrong-shape: must be a mapping",
+  "monitoring.entry.ignore_linkage: must be a boolean (true or false)",
+  "monitoring.entry.ops_project_id: 'OPS_PROJECT' is not a valid project ID or project number",
+  "monitoring.entry: unknown key 'extra_key' (allowed keys: alert_policies, dashboards, ignore_linkage, logging_metrics, notification_channels, ops_project_id, proc_project_id, services, slos)",
+  "monitoring.missing-required: 'proc_project_id' is required",
+  "monitoring.not-a-mapping: must be a mapping",
+  "unknown top-level key 'monitorng' (only 'monitoring' is read; prefix a key with 'x-' to keep e.g. YAML anchors there)"
+]
